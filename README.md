@@ -4,7 +4,7 @@ A tiny native macOS app (under 1 MB, no dependencies) that turns your disk into 
 
 ## Download
 
-**[⬇ Download Storage Sweep for Mac (.dmg)](https://github.com/Mcdavid95/storage-sweep/releases/latest/download/StorageSweep.dmg)** · macOS 14+, Apple Silicon and Intel
+**[⬇ Download Storage Sweep for Mac (.dmg)](https://downloads.unclejabs.com/storage-sweep)** · macOS 14+, Apple Silicon and Intel · also on [unclejabs.com](https://unclejabs.com/work/storage-sweep/)
 
 Open the DMG, drag **Storage Sweep** into Applications, then open it. The first time, macOS blocks it because it isn't notarized: click **Done**, go to System Settings › Privacy & Security and click **Open Anyway**. You only do this once.
 
@@ -21,11 +21,14 @@ Pass a folder to scan it straight away: `open build/StorageSweep.app --args --sc
 ## Sharing it
 
 ```bash
-VERSION=1.1 ./release.sh
+VERSION=1.1 ./release.sh            # builds dist/StorageSweep.dmg
+VERSION=1.1 ./cloudflare/publish.sh # uploads it to R2: the download link now serves 1.1
 gh release create v1.1 dist/StorageSweep.dmg --title "Storage Sweep 1.1" --notes "…"
 ```
 
-`release.sh` makes `dist/StorageSweep.dmg` (~0.7 MB): a universal app (Apple Silicon + Intel, macOS 14+), an Applications shortcut and `How to open.txt`. The file name has no version, so the download link above always serves the newest release. The app is ad-hoc signed but not notarized, so macOS blocks it the first time; people allow it once in System Settings › Privacy & Security › **Open Anyway**. Notarizing with an Apple Developer ID would remove that step.
+`release.sh` makes `dist/StorageSweep.dmg` (~0.7 MB): a universal app (Apple Silicon + Intel, macOS 14+), an Applications shortcut and `How to open.txt`.
+
+**Downloads are counted** by a Cloudflare Worker (`cloudflare/`): `downloads.unclejabs.com/storage-sweep` serves the latest DMG from R2 and records each real download in D1 (time, country, version, referring site, platform; no IPs). Resumed chunks, link previews and bots aren't counted. Stats: `downloads.unclejabs.com/stats` (password is the `STATS_PASSWORD` Worker secret; change it with `npx wrangler secret put STATS_PASSWORD` in `cloudflare/`). Older versions: `?v=1.0`. The app is ad-hoc signed but not notarized, so macOS blocks it the first time; people allow it once in System Settings › Privacy & Security › **Open Anyway**. Notarizing with an Apple Developer ID would remove that step.
 
 ## How it works
 

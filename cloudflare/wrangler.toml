@@ -14,4 +14,4 @@ bucket_name = "unclejabs-downloads"
 [[d1_databases]]
 binding = "DB"
 database_name = "unclejabs-downloads"
-database_id = "REPLACE_AFTER_d1_create"
+database_id = "cb373f62-f9aa-4fb6-8fa1-39bf7edf59e1"
