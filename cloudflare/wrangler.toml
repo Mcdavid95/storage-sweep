@@ -1,0 +1,17 @@
+# Download counter + file host for unclejabs.com apps.
+#   https://downloads.unclejabs.com/storage-sweep   → latest DMG (counted)
+#   https://downloads.unclejabs.com/stats           → private stats (password = STATS_PASSWORD secret)
+name = "unclejabs-downloads"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+routes = [{ pattern = "downloads.unclejabs.com", custom_domain = true }]
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "unclejabs-downloads"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "unclejabs-downloads"
+database_id = "REPLACE_AFTER_d1_create"
