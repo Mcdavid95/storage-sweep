@@ -3,16 +3,16 @@ import SwiftUI
 // MARK: - Terrain
 
 extension Tier {
-    var scenery: String { ["🌾", "🌳", "🌲", "⛰️", "🏔️"][rawValue] }
-    var terrain: String { ["Meadow", "Woods", "Forest", "Highlands", "Peaks"][rawValue] }
+    var scenery: String { Theme.current.scenery[rawValue] }
+    var terrain: String { Theme.current.terrain[rawValue] }
 }
 
 extension Color {
-    static let sea = dyn(0x3f7db4, 0x07111c)
-    static let shallows = dyn(0x6a9cc9, 0x10283f)
-    static let wave = dyn(0x8db7dc, 0x1d3a57)
-    static let river = dyn(0x3f7db4, 0x143a5c)
-    static let sand = dyn(0xe3d3a8, 0x4a4232)
+    static var sea: Color { Theme.current.sea }
+    static var shallows: Color { Theme.current.shallows }
+    static var wave: Color { Theme.current.wave }
+    static var river: Color { Theme.current.river }
+    static var sand: Color { Theme.current.sand }
     static let border = Color(nsColor: NSColor(name: nil) { ap in
         ap.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(white: 1, alpha: 0.35) : NSColor(calibratedRed: 0.1, green: 0.15, blue: 0.08, alpha: 0.5)
@@ -102,6 +102,7 @@ struct WorldLayout {
     let regions: [Region]
     let waves: [CGPoint]
     let key: Int
+    let theme = Theme.current
 
     init(tiles: [Tile], size: CGSize, seedKey: String,
          explored: (String) -> Bool = { _ in true },
@@ -111,7 +112,7 @@ struct WorldLayout {
         let margin = max(28, min(size.width, size.height) * 0.05)
         land = CGRect(origin: .zero, size: size).insetBy(dx: margin, dy: margin)
         let seed = Double(stableHash(seedKey) % 10_000) / 97
-        let warp = Warp(seed: seed, amp: max(16, min(size.width, size.height) * 0.045), land: land)
+        let warp = Warp(seed: seed, amp: max(16, min(size.width, size.height) * 0.045) * Theme.current.warp, land: land)
         coast = warp.outline(land)
 
         var rng = SplitMix(seed: stableHash(seedKey))
@@ -186,7 +187,7 @@ struct WorldLayout {
         self.waves = waves
 
         var h = Hasher()
-        h.combine(size.width); h.combine(size.height); h.combine(seedKey)
+        h.combine(size.width); h.combine(size.height); h.combine(seedKey); h.combine(Theme.current.rawValue)
         for r in regions {
             h.combine(r.tile.id); h.combine(r.tile.value); h.combine(r.explored); h.combine(r.bounties); h.combine(r.title)
         }
@@ -418,7 +419,7 @@ struct WorldView: View {
                 ZStack(alignment: .topLeading) {
                     WorldCanvas(layout: layout, title: current.map { c in
                         game.customName(for: c.path) ?? (game.fantasyNames
-                            ? Lore.fantasyName(for: c.name, tier: Tier(bytes: c.size)) : "The Realm of \(c.name)")
+                            ? Lore.placeName(for: c.name, tier: Tier(bytes: c.size)) : "\(game.theme.realmPrefix) \(c.name)")
                     } ?? "").equatable()
                     RegionHighlight(player: player)
                     ForEach(layout.regions, id: \.tile.id) { r in
@@ -429,7 +430,7 @@ struct WorldView: View {
                 }
                 .frame(width: world.width, height: world.height, alignment: .topLeading)
             }
-            .overlay { AmbientLayer() }
+            .overlay { AmbientLayer(theme: game.theme) }
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
             .onTapGesture(count: 2, coordinateSpace: .local) { p in
@@ -653,15 +654,23 @@ struct WorldCanvas: View, Equatable {
     static func == (a: Self, b: Self) -> Bool { a.layout.key == b.layout.key && a.title == b.title }
 
     var body: some View {
+        let theme = layout.theme
         Canvas { ctx, size in
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.sea))
-            for w in layout.waves {
-                ctx.draw(Text("〰").font(.system(size: 12)).foregroundStyle(Color.wave), at: w)
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(theme.sea))
+            if theme.showsGrid {                       // futuristic: a hologram grid instead of waves
+                var grid = Path()
+                for x in stride(from: CGFloat(0), through: size.width, by: 32) { grid.move(to: CGPoint(x: x, y: 0)); grid.addLine(to: CGPoint(x: x, y: size.height)) }
+                for y in stride(from: CGFloat(0), through: size.height, by: 32) { grid.move(to: CGPoint(x: 0, y: y)); grid.addLine(to: CGPoint(x: size.width, y: y)) }
+                ctx.stroke(grid, with: .color(theme.wave), lineWidth: 0.6)
+            } else if let glyph = theme.waveGlyph {
+                for w in layout.waves {
+                    ctx.draw(Text(glyph).font(.system(size: 12)).foregroundStyle(theme.wave), at: w)
+                }
             }
-            ctx.stroke(layout.coast, with: .color(.shallows), lineWidth: 18)
+            ctx.stroke(layout.coast, with: .color(theme.shallows), lineWidth: 18)
 
             for r in layout.regions {
-                ctx.fill(r.shape, with: .color(r.tier?.fill ?? .sand))
+                ctx.fill(r.shape, with: .color(r.tier?.fill ?? theme.sand))
                 if r.shade != 0 {
                     ctx.fill(r.shape, with: .color(r.shade > 0 ? .white.opacity(r.shade) : .black.opacity(-r.shade)))
                 }
@@ -670,7 +679,7 @@ struct WorldCanvas: View, Equatable {
                     l.stroke(r.shape, with: .color(.black.opacity(0.12)), lineWidth: 8)
                 }
                 if r.explored {
-                    let glyph = r.tier?.scenery ?? "🪨"
+                    let glyph = r.tier?.scenery ?? theme.neutralScenery
                     ctx.drawLayer { l in
                         l.opacity = 0.75
                         for p in r.scenery { l.draw(Text(glyph).font(.system(size: 13)), at: p) }
@@ -678,28 +687,37 @@ struct WorldCanvas: View, Equatable {
                 }
             }
             for river in layout.rivers {
-                ctx.stroke(river, with: .color(.shallows), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
-                ctx.stroke(river, with: .color(.river), style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+                ctx.stroke(river, with: .color(theme.shallows), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+                ctx.stroke(river, with: .color(theme.river), style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round,
+                                                                                 dash: theme.showsGrid ? [6, 5] : []))
             }
             for r in layout.regions where !r.explored {
                 ctx.fill(r.shape, with: .color(.fog))
                 for c in r.clouds { ctx.draw(Text("☁️").font(.system(size: 18)), at: c) }
             }
             for r in layout.regions {
-                ctx.stroke(r.shape, with: .color(.border), style: StrokeStyle(lineWidth: 1, dash: [5, 3]))
+                ctx.stroke(r.shape, with: .color(theme.showsGrid ? theme.accent.opacity(0.7) : .border),
+                           style: StrokeStyle(lineWidth: theme.showsGrid ? 1.2 : 1, dash: theme.borderDash))
             }
-            ctx.stroke(layout.coast, with: .color(.border), lineWidth: 1.5)
+            if theme.showsGrid {                       // neon coastline
+                ctx.drawLayer { l in
+                    l.addFilter(.shadow(color: theme.accent, radius: 6))
+                    l.stroke(layout.coast, with: .color(theme.accent), lineWidth: 2)
+                }
+            } else {
+                ctx.stroke(layout.coast, with: .color(.border), lineWidth: 1.5)
+            }
 
             for r in layout.regions where r.hasLabel {
                 let ink = r.tier?.ink ?? .inkPrimary
                 let y = r.capital.y + (r.showsMonster ? r.monsterSize * 0.62 + 10 : 0)
+                let room = r.rect.width - 12
                 ctx.drawLayer { l in
                     l.addFilter(.shadow(color: .halo.opacity(0.4), radius: 2))
-                    l.draw(Text(r.title).font(.system(size: 13, weight: .semibold, design: .serif)).italic().foregroundStyle(ink),
-                           at: CGPoint(x: r.capital.x, y: y))
+                    fit(l, theme.label(r.title, size: 13).foregroundStyle(ink), at: CGPoint(x: r.capital.x, y: y), width: room)
                     if r.rect.height > 76 {
-                        l.draw(Text(r.subtitle).font(.system(size: 10).monospacedDigit()).foregroundStyle(ink.opacity(0.9)),
-                               at: CGPoint(x: r.capital.x, y: y + 15))
+                        fit(l, Text(r.subtitle).font(.system(size: 10).monospacedDigit()).foregroundStyle(ink.opacity(0.9)),
+                            at: CGPoint(x: r.capital.x, y: y + 15), width: room)
                     }
                 }
             }
@@ -717,12 +735,22 @@ struct WorldCanvas: View, Equatable {
 
             ctx.drawLayer { l in
                 l.addFilter(.shadow(color: .halo.opacity(0.7), radius: 3))
-                l.draw(Text(title).font(.system(size: 16, weight: .bold, design: .serif)).italic()
-                        .foregroundStyle(Color.inkPrimary),
+                l.draw(theme.label(title, size: 16, weight: .bold).foregroundStyle(Color.inkPrimary),
                        at: CGPoint(x: layout.land.minX + 4, y: max(13, layout.land.minY / 2)), anchor: .leading)
             }
             ctx.draw(Text("🧭").font(.system(size: 26)), at: CGPoint(x: 26, y: size.height - 26))
         }
+    }
+
+    /// Draws a label centred at `p`, shrunk (never below 60%) so it stays inside its territory.
+    private func fit(_ ctx: GraphicsContext, _ text: Text, at p: CGPoint, width: CGFloat) {
+        let resolved = ctx.resolve(text)
+        let w = resolved.measure(in: CGSize(width: 10_000, height: 100)).width
+        let k = max(0.6, min(1, width / max(w, 1)))
+        var c = ctx
+        c.translateBy(x: p.x, y: p.y)
+        c.scaleBy(x: k, y: k)
+        c.draw(resolved, at: .zero)
     }
 
     private func l2(_ ctx: GraphicsContext, _ s: String, at p: CGPoint) {
@@ -983,7 +1011,10 @@ struct MapHelp: View {
             }
             HStack(spacing: 8) {
                 Text("☁️").frame(width: 36)
-                Text("Unexplored: walk in or cast Reveal").font(.caption)
+                Text("Unexplored: walk in or cast \(Spell.reveal.name)").font(.caption)
+            }
+            if let credit = Theme.current.credit {
+                Text(credit).font(.caption2).foregroundStyle(Color.inkSecondary)
             }
         }
         .padding(16)

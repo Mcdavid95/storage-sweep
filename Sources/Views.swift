@@ -294,9 +294,17 @@ struct CharacterSheet: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
+                    Text("World theme").font(.headline)
+                    ThemePicker()
+                    if let credit = game.theme.credit {
+                        Text(credit).font(.caption2).foregroundStyle(Color.inkSecondary)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
                     Text("Choose your hero").font(.headline)
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(40)), count: 6), spacing: 6) {
-                        ForEach(Game.heroes, id: \.self) { h in
+                        ForEach(game.theme.heroes, id: \.self) { h in
                             Button { game.hero = h; Sound.shared.play(.click) } label: {
                                 Text(h).font(.system(size: 24)).frame(width: 38, height: 38)
                                     .background(RoundedRectangle(cornerRadius: 8)
@@ -313,7 +321,7 @@ struct CharacterSheet: View {
                 }
                 HStack { Text("Mana").font(.caption).foregroundStyle(Color.inkSecondary); ManaOrbs() }
 
-                Toggle("Fantasy place names on the map", isOn: $game.fantasyNames)
+                Toggle("Themed place names on the map", isOn: $game.fantasyNames)
                 Text("Real folder names always show under each place name. Press N on the map to name a territory yourself.")
                     .font(.caption).foregroundStyle(Color.inkSecondary)
 
@@ -335,7 +343,7 @@ struct CharacterSheet: View {
             }
             .padding(16)
         }
-        .frame(width: 380, height: 560)
+        .frame(width: 380, height: 600)
     }
 
     private func stat(_ label: String, _ value: String) -> some View {
@@ -535,7 +543,7 @@ struct ScanningView: View {
                                 title: "Charting \(name)").equatable()
                         .transition(.opacity)
                 }
-                AmbientLayer()
+                AmbientLayer(theme: game.theme)
                 VStack {
                     Spacer()
                     HStack(spacing: 14) {
@@ -572,6 +580,7 @@ struct WelcomeView: View {
                 ForEach(MonsterKind.allCases, id: \.rawValue) { MonsterGlyph(kind: $0, size: 40 + CGFloat($0.rawValue) * 6) }
             }
             Text("\(game.hero) \(game.heroName), your disk is full of monsters").font(.title.weight(.bold))
+            ThemePicker(compact: true).frame(maxWidth: 560)
             Text("Scan a folder and it becomes an island to explore. Bigger folders are bigger monsters —\nslay them (Move to Trash), claim bounties, cast spells and level up.")
                 .multilineTextAlignment(.center).foregroundStyle(Color.inkSecondary)
             HStack {
@@ -789,6 +798,53 @@ struct BountyRow: View {
             Button("Copy Path") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(item.path, forType: .string)
+            }
+        }
+    }
+}
+
+// MARK: - Theme picker
+
+struct ThemePicker: View {
+    @EnvironmentObject var game: Game
+    var compact = false
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: compact ? 4 : 2), spacing: 8) {
+            ForEach(Theme.allCases) { t in
+                let selected = t == game.theme
+                Button { game.setTheme(t) } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 6).fill(t.sea)
+                            HStack(spacing: 2) {
+                                ForEach(0..<5, id: \.self) { k in
+                                    RoundedRectangle(cornerRadius: 2).fill(Color.dyn(t.ramp.light[k], t.ramp.dark[k]))
+                                }
+                            }
+                            .padding(5)
+                            HStack(spacing: -4) {
+                                ForEach([MonsterKind.microbe, .ogre, .titan], id: \.rawValue) { k in
+                                    MonsterGlyph(kind: k, size: compact ? 26 : 30, theme: t)
+                                }
+                            }
+                        }
+                        .frame(height: compact ? 44 : 50)
+                        Text("\(t.emblem) \(t.name)").font(.subheadline.weight(.semibold))
+                        if !compact {
+                            Text(t.tagline).font(.caption).foregroundStyle(Color.inkSecondary)
+                                .lineLimit(2, reservesSpace: true)
+                        }
+                    }
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.track.opacity(selected ? 0.9 : 0.35)))
+                    .overlay(RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(selected ? Color.inkPrimary : .clear, lineWidth: 2))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(t.tagline)
+                .accessibilityLabel("\(t.name) theme\(selected ? ", selected" : "")")
             }
         }
     }

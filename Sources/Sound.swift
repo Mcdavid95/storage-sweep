@@ -31,7 +31,8 @@ final class Sound {
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
     private var players: [AVAudioPlayerNode] = []
     private var nextPlayer = 0
-    private var cache: [Sfx: AVAudioPCMBuffer] = [:]
+    private struct Key: Hashable { let sfx: Sfx; let theme: Theme }
+    private var cache: [Key: AVAudioPCMBuffer] = [:]
     private var lastHover = Date.distantPast
 
     private init() {
@@ -54,8 +55,9 @@ final class Sound {
             engine.prepare()
             guard (try? engine.start()) != nil else { return }
         }
-        let buffer = cache[sfx] ?? render(Self.recipe(sfx))
-        cache[sfx] = buffer
+        let key = Key(sfx: sfx, theme: Theme.current)
+        let buffer = cache[key] ?? render(Self.themed(sfx) ?? Self.recipe(sfx))
+        cache[key] = buffer
         let p = players[nextPlayer]
         nextPlayer = (nextPlayer + 1) % players.count
         p.stop()
@@ -172,6 +174,49 @@ final class Sound {
     private static func coin(at: Double) -> [Voice] {
         [Voice(wave: .square, f0: 987.77, f1: 987.77, at: at, dur: 0.07, gain: 0.08, decay: 0.5),
          Voice(wave: .square, f0: 1318.5, f1: 1318.5, at: at + 0.07, dur: 0.3, gain: 0.08, decay: 1.5)]
+    }
+
+    /// Theme flavour for the jingles: brass-like horns for Kingdoms, bright pentatonic chimes for
+    /// Anime, square-wave bleeps for Futuristic. Fantasy keeps the original recipes.
+    private static func themed(_ sfx: Sfx) -> [Voice]? {
+        func notes(_ wave: Voice.Wave, _ fs: [Double], step: Double, dur: Double, gain: Double, decay: Double = 1.4) -> [Voice] {
+            fs.enumerated().map { i, f in Voice(wave: wave, f0: f, f1: f, at: Double(i) * step, dur: dur, gain: gain, decay: decay) }
+        }
+        switch (Theme.current, sfx) {
+        case (.kingdoms, .levelUp):
+            return notes(.saw, [196, 261.6, 329.6, 392], step: 0.16, dur: 0.3, gain: 0.08, decay: 0.9)
+                + notes(.triangle, [196, 261.6, 329.6, 392], step: 0.16, dur: 0.32, gain: 0.18, decay: 0.9)
+                + [Voice(wave: .triangle, f0: 523.3, f1: 523.3, at: 0.64, dur: 0.8, gain: 0.25, decay: 1.2, vibrato: 0.008, vibRate: 5)]
+        case (.kingdoms, .achievement), (.kingdoms, .quest):
+            return notes(.triangle, [392, 523.3, 659.3], step: 0.12, dur: 0.6, gain: 0.2, decay: 1.2)
+                + notes(.saw, [196, 261.6], step: 0.12, dur: 0.5, gain: 0.05)
+        case (.kingdoms, .discover):
+            return notes(.triangle, [220, 329.6], step: 0.14, dur: 0.4, gain: 0.2)
+        case (.kingdoms, .scanDone):
+            return notes(.triangle, [261.6, 392, 523.3], step: 0.15, dur: 0.45, gain: 0.2)
+        case (.anime, .levelUp):
+            return notes(.sine, [1046.5, 1174.7, 1318.5, 1568, 1760, 2093], step: 0.07, dur: 0.3, gain: 0.16)
+                + notes(.triangle, [2637, 3136], step: 0.05, dur: 0.6, gain: 0.07, decay: 1.8).map { var v = $0; v.at += 0.45; return v }
+        case (.anime, .achievement), (.anime, .quest):
+            return notes(.sine, [1568, 2093, 2637, 3136], step: 0.06, dur: 0.5, gain: 0.14, decay: 1.8)
+        case (.anime, .discover):
+            return notes(.sine, [1318.5, 1760], step: 0.07, dur: 0.25, gain: 0.14)
+        case (.anime, .scanDone):
+            return notes(.triangle, [1046.5, 1318.5, 1568, 2093], step: 0.08, dur: 0.3, gain: 0.16)
+        case (.futuristic, .levelUp):
+            return notes(.square, [440, 660, 880, 1320, 1760, 2640], step: 0.055, dur: 0.08, gain: 0.07, decay: 0.6)
+                + [Voice(wave: .sine, f0: 400, f1: 1600, at: 0.33, dur: 0.5, gain: 0.15, decay: 1, vibrato: 0.02, vibRate: 18)]
+        case (.futuristic, .achievement), (.futuristic, .quest):
+            return notes(.square, [1760, 2640, 1760, 3520], step: 0.07, dur: 0.07, gain: 0.07, decay: 0.5)
+                + [Voice(wave: .sine, f0: 880, f1: 880, at: 0.3, dur: 0.5, gain: 0.12, decay: 1.5)]
+        case (.futuristic, .discover):
+            return [Voice(wave: .sine, f0: 1200, f1: 2400, at: 0, dur: 0.12, gain: 0.12, decay: 0.8),
+                    Voice(wave: .square, f0: 2400, f1: 2400, at: 0.12, dur: 0.05, gain: 0.05)]
+        case (.futuristic, .scanDone):
+            return notes(.square, [880, 1320, 1760], step: 0.09, dur: 0.09, gain: 0.07, decay: 0.6)
+        default:
+            return nil
+        }
     }
 
     // MARK: Rendering
