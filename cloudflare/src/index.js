@@ -1,9 +1,12 @@
 // unclejabs downloads: serves app files from R2 and counts each download in D1.
 //
-// R2 layout:  <app>/latest              → text, e.g. "1.0"
-//             <app>/<version>/<file>    → the file itself
-// Routes:     /<app>            latest version (counted)
-//             /<app>?v=1.0      a specific version (counted)
+// R2 layout:  <app>/latest                    → text, e.g. "1.0"
+//             <app>/<version>/<file>          → the file itself
+//             <app>/<version>/release.json    → signed update manifest
+// Routes:     /<app>               latest version (counted as a download)
+//             /<app>?v=1.0         a specific version (counted)
+//             /<app>?v=1.1&src=update   in-app update (counted as an update, not a new download)
+//             /<app>/latest.json   update feed for the app (never counted)
 //             /stats            private dashboard (HTTP Basic auth, password = STATS_PASSWORD)
 //             /stats.json       same numbers as JSON
 
@@ -20,6 +23,9 @@ export default {
 
     if (path === "/") return Response.redirect("https://unclejabs.com", 302);
     if (path === "/stats" || path === "/stats.json") return stats(req, env, path.endsWith(".json"));
+
+    const feedSlug = path.match(/^\/([a-z0-9-]+)\/latest\.json$/)?.[1];
+    if (feedSlug && APPS[feedSlug]) return feed(env, feedSlug);
 
     const slug = path.slice(1).replace(/\/download$/, "").replace(/\.dmg$/, "");
     if (APPS[slug] && (req.method === "GET" || req.method === "HEAD")) return download(req, env, ctx, slug, url);
@@ -62,20 +68,32 @@ async function download(req, env, ctx, slug, url) {
 
   // Count real downloads once: GET only, from the first byte (not resumed chunks), not bots.
   const ua = req.headers.get("user-agent") || "";
+  const kind = url.searchParams.get("src") === "update" ? "update" : "download";
   if (req.method === "GET" && start === 0 && !SKIP.test(ua)) {
-    ctx.waitUntil(record(env, slug, version, req, ua));
+    ctx.waitUntil(record(env, slug, version, req, ua, kind));
   }
   return new Response(req.method === "HEAD" ? null : obj.body, { status, headers });
 }
 
-function record(env, slug, version, req, ua) {
+function record(env, slug, version, req, ua, kind) {
   let referrer = null;
   try { referrer = new URL(req.headers.get("referer")).hostname; } catch {}
-  const platform = /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS X|Macintosh/.test(ua) ? "macOS"
-    : /Windows/.test(ua) ? "Windows" : /Android/.test(ua) ? "Android" : /Linux/.test(ua) ? "Linux" : "Other";
+  const platform = kind === "update" || /Mac OS X|Macintosh|Darwin|CFNetwork/.test(ua) ? "macOS"
+    : /iPhone|iPad/.test(ua) ? "iOS" : /Windows/.test(ua) ? "Windows" : /Android/.test(ua) ? "Android"
+    : /Linux/.test(ua) ? "Linux" : "Other";
   return env.DB.prepare(
-    "INSERT INTO downloads (ts, app, version, country, referrer, platform) VALUES (?, ?, ?, ?, ?, ?)"
-  ).bind(Date.now(), slug, version, req.cf?.country ?? null, referrer, platform).run();
+    "INSERT INTO downloads (ts, app, version, country, referrer, platform, kind) VALUES (?, ?, ?, ?, ?, ?, ?)"
+  ).bind(Date.now(), slug, version, req.cf?.country ?? null, referrer, platform, kind).run();
+}
+
+// The app's update feed: the signed manifest of the latest version. Never counted.
+async function feed(env, slug) {
+  const version = (await (await env.FILES.get(`${slug}/latest`))?.text())?.trim();
+  const manifest = version && (await env.FILES.get(`${slug}/${version}/release.json`));
+  if (!manifest) return new Response("No update feed published yet", { status: 404 });
+  return new Response(manifest.body, {
+    headers: { "content-type": "application/json", "cache-control": "public, max-age=300" },
+  });
 }
 
 // MARK: Stats
@@ -98,15 +116,17 @@ async function stats(req, env, json) {
   const app = new URL(req.url).searchParams.get("app") || "storage-sweep";
   const now = Date.now(), day = 86_400_000;
   const db = env.DB;
-  const [totals, daily, countries, versions, referrers, platforms] = await db.batch([
+  const [totals, updates, daily, countries, versions, referrers, platforms] = await db.batch([
     db.prepare(`SELECT COUNT(*) AS all_time, SUM(ts > ?2) AS d1, SUM(ts > ?3) AS d7, SUM(ts > ?4) AS d30
-                FROM downloads WHERE app = ?1`).bind(app, now - day, now - 7 * day, now - 30 * day),
+                FROM downloads WHERE app = ?1 AND kind = 'download'`).bind(app, now - day, now - 7 * day, now - 30 * day),
+    db.prepare(`SELECT COUNT(*) AS all_time, SUM(ts > ?2) AS d30
+                FROM downloads WHERE app = ?1 AND kind = 'update'`).bind(app, now - 30 * day),
     db.prepare(`SELECT strftime('%Y-%m-%d', ts / 1000, 'unixepoch') AS day, COUNT(*) AS n
-                FROM downloads WHERE app = ?1 AND ts > ?2 GROUP BY day ORDER BY day`).bind(app, now - 30 * day),
+                FROM downloads WHERE app = ?1 AND kind = 'download' AND ts > ?2 GROUP BY day ORDER BY day`).bind(app, now - 30 * day),
     group(db, "country", app), group(db, "version", app), group(db, "referrer", app), group(db, "platform", app),
   ]);
   const data = {
-    app, totals: totals.results[0], daily: daily.results,
+    app, totals: totals.results[0], updates: updates.results[0], daily: daily.results,
     countries: countries.results, versions: versions.results, referrers: referrers.results, platforms: platforms.results,
   };
   if (json) return Response.json(data, { headers: { "cache-control": "no-store" } });
@@ -115,7 +135,7 @@ async function stats(req, env, json) {
 
 function group(db, column, app) {
   return db.prepare(`SELECT COALESCE(${column}, 'Unknown') AS label, COUNT(*) AS n FROM downloads
-                     WHERE app = ?1 GROUP BY label ORDER BY n DESC LIMIT 12`).bind(app);
+                     WHERE app = ?1 AND kind = 'download' GROUP BY label ORDER BY n DESC LIMIT 12`).bind(app);
 }
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -163,6 +183,7 @@ main{max-width:860px;margin:0 auto;padding:24px 16px 48px}h1{font-size:22px;marg
   <div class="tile"><b>${t.d30 ?? 0}</b><span>Last 30 days</span></div>
   <div class="tile"><b>${t.d7 ?? 0}</b><span>Last 7 days</span></div>
   <div class="tile"><b>${t.d1 ?? 0}</b><span>Last 24 hours</span></div>
+  <div class="tile"><b>${d.updates?.all_time ?? 0}</b><span>In-app updates (${d.updates?.d30 ?? 0} in 30 days)</span></div>
 </div>
 <section><h2>Downloads per day · last 30 days (peak ${peak})</h2><div class="chart">${bars}</div>
 <div class="axis"><span>${days[0].day}</span><span>${days[29].day}</span></div></section>

@@ -16,7 +16,9 @@ Prefer Terminal? This does the same in one line:
    xattr -dr com.apple.quarantine "/Applications/Storage Sweep.app"
 
 What it does with your files
-- It only measures folder sizes. Nothing is uploaded; it has no network access code.
+- It only measures folder sizes and never sends anything about your files.
+  Its only network use is asking downloads.unclejabs.com whether a newer
+  version exists (turn that off in the character sheet under Updates).
 - "Slay" moves a folder to the Trash after asking you, so you can always put it back.
 - macOS will ask before it reads Desktop, Documents or Downloads. To include
   protected folders (Mail, Safari, other apps' data), you can optionally give it

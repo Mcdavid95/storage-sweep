@@ -21,14 +21,25 @@ Pass a folder to scan it straight away: `open build/StorageSweep.app --args --sc
 ## Sharing it
 
 ```bash
-VERSION=1.1 ./release.sh            # builds dist/StorageSweep.dmg
-VERSION=1.1 ./cloudflare/publish.sh # uploads it to R2: the download link now serves 1.1
-gh release create v1.1 dist/StorageSweep.dmg --title "Storage Sweep 1.1" --notes "…"
+VERSION=1.1 ./release.sh                                   # builds dist/StorageSweep.dmg
+VERSION=1.1 NOTES="What's new in 1.1" ./cloudflare/publish.sh  # signs it and makes it the latest version
 ```
 
-`release.sh` makes `dist/StorageSweep.dmg` (~0.7 MB): a universal app (Apple Silicon + Intel, macOS 14+), an Applications shortcut and `How to open.txt`.
+`release.sh` makes `dist/StorageSweep.dmg` (~0.8 MB): a universal app (Apple Silicon + Intel, macOS 14+), an Applications shortcut and `How to open.txt`. `publish.sh` checks the DMG really contains that version, signs it, and uploads to R2 in a safe order: the DMG, then the signed `release.json` update manifest, then the `latest` pointer. The download link and the in-app updater both serve the new version immediately.
 
-**Downloads are counted** by a Cloudflare Worker (`cloudflare/`): `downloads.unclejabs.com/storage-sweep` serves the latest DMG from R2 and records each real download in D1 (time, country, version, referring site, platform; no IPs). Resumed chunks, link previews and bots aren't counted. Stats: `downloads.unclejabs.com/stats` (password is the `STATS_PASSWORD` Worker secret; change it with `npx wrangler secret put STATS_PASSWORD` in `cloudflare/`). Older versions: `?v=1.0`. The app is ad-hoc signed but not notarized, so macOS blocks it the first time; people allow it once in System Settings › Privacy & Security › **Open Anyway**. Notarizing with an Apple Developer ID would remove that step.
+**Signing key:** updates are signed with an Ed25519 key at `~/.config/storage-sweep/update-signing.key` (never in the repo; back it up somewhere safe). Its public half is built into the app (`Updater.publicKey`), and the app refuses any update not signed by it. Without the key you can't ship updates to existing installs. `swift tools/update-key.swift public <keyfile>` prints the public key.
+
+**Downloads are counted** by a Cloudflare Worker (`cloudflare/`): `downloads.unclejabs.com/storage-sweep` serves the latest DMG from R2 and records each real download in D1 (time, country, version, referring site, platform; no IPs). Resumed chunks, link previews and bots aren't counted; in-app updates are counted separately from new downloads, and update checks (`/storage-sweep/latest.json`) aren't counted at all. Stats: `downloads.unclejabs.com/stats` (password is the `STATS_PASSWORD` Worker secret; change it with `npx wrangler secret put STATS_PASSWORD` in `cloudflare/`). Older versions: `?v=1.0`. The app is ad-hoc signed but not notarized, so macOS blocks the first install; people allow it once in System Settings › Privacy & Security › **Open Anyway**. Updates installed by the app don't need that again.
+
+## Updates
+
+**Storage Sweep › Check for Updates…**, the ⬆️ badge in the top bar, or the Updates section of the character sheet.
+
+- **Check automatically** (on by default): at launch and then at most once a day the app fetches `latest.json` from `downloads.unclejabs.com`. Nothing about your files is sent.
+- **Download and install automatically** (off by default): a found update downloads in the background and installs when you quit, or right away with **Restart Now**.
+- Every update is checked before installing: size and SHA-256 must match the manifest, the manifest must be signed by the publisher's key, and the new app must have the right bundle ID, version and a valid code signature. The swap is done by a tiny helper after the app quits, and the old version is restored if anything fails.
+- If the app is running from the disk image or hasn't been moved to Applications yet, it can't replace itself: it opens the new disk image so you can drag it over.
+- `--update-feed=<url>` points a build at a test feed (e.g. `wrangler dev`, published with `WHERE=--local BASE=http://localhost:8787`).
 
 ## How it works
 

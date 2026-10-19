@@ -7,6 +7,7 @@ struct StorageSweepApp: App {
     @StateObject private var model = Model()
     @StateObject private var game = Game()
     @StateObject private var magic = Magic()
+    @StateObject private var updater = Updater.shared
 
     init() {
         Migration.run()   // before any state object reads its saved settings
@@ -19,9 +20,13 @@ struct StorageSweepApp: App {
                 .environmentObject(model)
                 .environmentObject(game)
                 .environmentObject(magic)
+                .environmentObject(updater)
                 .frame(minWidth: 980, minHeight: 620)
         }
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Task { await updater.check(userInitiated: true) } }
+            }
             CommandMenu("World") {
                 Button("Up One Level") { model.up() }
                     .keyboardShortcut(.upArrow, modifiers: .command)
@@ -62,9 +67,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        MainActor.assumeIsolated { Updater.shared.start() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { Updater.shared.installOnQuit() }   // a downloaded update installs as you quit
+    }
 }
 
 enum Metric: String, CaseIterable, Identifiable {
