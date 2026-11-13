@@ -20,19 +20,18 @@ enum Tier: Int, CaseIterable {
         self = Tier(rawValue: cuts.firstIndex { v < $0 } ?? 4)!
     }
 
-    var emoji: String { ["🦠", "👾", "👹", "🐉", "🗿"][rawValue] }
-    var title: String { ["Microbe", "Gremlin", "Ogre", "Dragon", "Titan"][rawValue] }
+    var emoji: String { Theme.current.tierEmoji[rawValue] }
+    var title: String { Theme.current.tierNames[rawValue] }
 
-    // One ordinal terrain ramp used everywhere (map, bars, badges). Validated against the
-    // window and the sea in both modes: light gets darker per tier, dark gets lighter.
+    /// The theme's ordinal ramp, used everywhere a tier has a colour (map, bars, badges).
     var fill: Color {
-        let light: [UInt32] = [0x8bc06e, 0x68a74f, 0x4a8d3e, 0x317030, 0x1b501d]
-        let dark: [UInt32] = [0x30602b, 0x3b7834, 0x4b913f, 0x68aa55, 0x90c674]
-        return .dyn(light[rawValue], dark[rawValue])
+        let r = Theme.current.ramp
+        return .dyn(r.light[rawValue], r.dark[rawValue])
     }
 
     var ink: Color {
-        .dyn(rawValue < 2 ? 0x0b0b0b : 0xffffff, rawValue < 3 ? 0xffffff : 0x0b0b0b)
+        let r = Theme.current.ramp
+        return .inkOn(light: r.light[rawValue], dark: r.dark[rawValue])
     }
 
     var kind: MonsterKind { MonsterKind(rawValue: rawValue)! }
@@ -78,7 +77,15 @@ final class Game: ObservableObject {
     @Published var confetti: Date?
 
     // Imagination: who you are and what the lands are called
-    @Published var hero: String { didSet { d.set(hero, forKey: "hero") } }
+    @Published var hero: String { didSet { d.set(hero, forKey: "hero.\(theme.rawValue)") } }
+    @Published var theme: Theme {
+        didSet {
+            d.set(hero, forKey: "hero.\(oldValue.rawValue)")      // keep the hero chosen for the old theme
+            Theme.current = theme
+            d.set(theme.rawValue, forKey: "theme")
+            hero = d.string(forKey: "hero.\(theme.rawValue)") ?? theme.heroes[0]
+        }
+    }
     @Published var heroName: String { didSet { d.set(heroName, forKey: "heroName") } }
     @Published var fantasyNames: Bool { didSet { d.set(fantasyNames, forKey: "fantasyNames") } }
     @Published private(set) var customNames: [String: String]
@@ -88,7 +95,6 @@ final class Game: ObservableObject {
     var trashBytes: UInt64 { UInt64(trashed.values.reduce(0, +)) }
     private var trashTimer: Timer?
 
-    static let heroes = ["🧙", "🧝", "🥷", "🧚", "🦸", "🧛", "🤖", "🐱", "🦊", "🐸", "🧜", "🐲"]
 
     @Published private(set) var seen: Set<String>
     private var questDay: String
@@ -103,7 +109,10 @@ final class Game: ObservableObject {
         seen = Set(d.stringArray(forKey: "visited") ?? [])
         questDay = Self.today
         questBytes = d.string(forKey: "questDay") == questDay ? UInt64(d.double(forKey: "questBytes")) : 0
-        hero = d.string(forKey: "hero") ?? "🧙"
+        theme = Theme.current
+        // each theme remembers its own hero (the pre-themes "hero" key belongs to Fantasy)
+        hero = d.string(forKey: "hero.\(Theme.current.rawValue)")
+            ?? (Theme.current == .fantasy ? d.string(forKey: "hero") : nil) ?? Theme.current.heroes[0]
         heroName = d.string(forKey: "heroName") ?? "Sweeper"
         fantasyNames = d.object(forKey: "fantasyNames") as? Bool ?? true
         customNames = d.dictionary(forKey: "customNames") as? [String: String] ?? [:]
@@ -124,10 +133,17 @@ final class Game: ObservableObject {
     /// What a territory is called on the map: your own name, else a fantasy name, else the folder name.
     func displayName(path: String?, name: String, tier: Tier?) -> String {
         if let path, let custom = customNames[path] { return custom }
-        return fantasyNames ? Lore.fantasyName(for: name, tier: tier) : name
+        return fantasyNames ? Lore.placeName(for: name, tier: tier, theme: theme) : name
     }
 
     func customName(for path: String) -> String? { customNames[path] }
+
+    func setTheme(_ t: Theme) {
+        guard t != theme else { return }
+        withAnimation(.easeInOut(duration: 0.3)) { theme = t }
+        Sound.shared.play(.discover)
+        show(Toast(emoji: t.emblem, title: "\(t.name) world", subtitle: t.tagline))
+    }
 
     func rename(_ path: String, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -169,8 +185,7 @@ final class Game: ObservableObject {
     var xpToNext: Int { xpFor(level: level + 1) - xp }
 
     var rank: String {
-        let ranks = ["Dust Bunny", "Byte Scout", "Folder Ranger", "Cache Hunter",
-                     "Gigabyte Knight", "Storage Paladin", "Disk Archmage", "Legend of the Sweep"]
+        let ranks = theme.ranks
         return ranks[min(ranks.count - 1, (level - 1) / 3)]
     }
 

@@ -34,6 +34,10 @@ struct StorageSweepApp: App {
                     .keyboardShortcut("-", modifiers: .command)
                 Button("Fit Whole Realm") { model.zoomLevel = 0 }
                     .keyboardShortcut("0", modifiers: .command)
+                Divider()
+                Picker("Theme", selection: Binding(get: { game.theme }, set: { game.setTheme($0) })) {
+                    ForEach(Theme.allCases) { Text("\($0.emblem) \($0.name)").tag($0) }
+                }
             }
         }
     }

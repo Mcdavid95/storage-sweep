@@ -47,9 +47,22 @@ After every scan, a rule-based advisor (`Sources/Advisor.swift`, no network, no 
 
 Folders on the board get a 💰 badge on the map. Claiming a bounty earns bonus XP.
 
+## Themes
+
+Pick a world in the character sheet, on the welcome screen or under **World › Theme**. Each theme swaps the palette (each a validated one-hue tier ramp), the 5 hand-drawn monsters, place names, ranks, terrain, heroes, spell names and effects, ambience and jingles. Each theme remembers its own hero.
+
+| Theme | Monsters (small → huge) | Feel |
+|---|---|---|
+| 🧙 Fantasy | Microbe · Gremlin · Ogre · Dragon · Titan | green islands, fireflies, serif italics |
+| 🐺 Westeros (Game of Thrones) | Crow · Gold Cloak · The Mountain · Drogon · Night King | the Seven Kingdoms: house-sigil heroes, ravens, Dracarys, snowfall, engraved capitals |
+| 🏴‍☠️ Pirates & Hunters (One Piece × Hunter x Hunter) | Den Den Mushi · Kiriko · Wano Oni · Pacifista · Sea King | Haki, Nen and the Grand Line: Wano-pink islands, falling petals, rounded lettering |
+| 🤖 Futuristic | Glitch · Drone · Sentinel · Mech · Overmind | neon grid city, rising data, monospace |
+
+Westeros and Pirates & Hunters are **fan themes**: they borrow place, character and technique names from their source works and are not affiliated with HBO, George R. R. Martin, Eiichiro Oda, Yoshihiro Togashi, Shueisha or Toei Animation. All artwork is original and drawn in code; no quotes, music or official art is used.
+
 ## The game
 
-- Every folder is a monster, ranked by size: Microbe < 100 MB · Gremlin < 1 GB · Ogre < 10 GB · Dragon < 50 GB · Titan. The monsters are drawn in code (`Sources/Sprites.swift`).
+- Every folder is a monster, ranked by size: < 100 MB · < 1 GB · < 10 GB · < 50 GB · 50 GB+ (Microbe → Titan in Fantasy). All 20 monsters are drawn in code (`Sources/Sprites.swift`); themes live in `Sources/Themes.swift`.
 - **Slay** a folder = Move to Trash (always recoverable). Bigger monsters give more XP. System folders, your home folder and its standard subfolders can't be slain. The top bar shows how much of what you slew still sits in the Trash, so the game never claims space that isn't free yet.
 - **Spells** (keys 1–5, cost mana that refills over time and on every slay): ✨ Reveal lifts all fog · 🔮 Treasure Sense draws a golden trail to the richest bounty · 🌀 Teleport blinks to the biggest monster · 🔥 Fireball burns every ✅ safe bounty in the realm (to the Trash, with confirmation) · 🏠 Recall returns home.
 - **Your hero**: pick from 12 heroes and name them in the character sheet (click your badge, top left). XP, levels, ranks, 15 achievements, a daily quest.

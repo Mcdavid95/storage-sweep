@@ -7,18 +7,10 @@ enum Spell: Int, CaseIterable, Identifiable {
 
     var id: Int { rawValue }
     var key: String { "\(rawValue + 1)" }
-    var emoji: String { ["✨", "🔮", "🌀", "🔥", "🏠"][rawValue] }
-    var name: String { ["Reveal", "Treasure Sense", "Teleport", "Fireball", "Recall"][rawValue] }
+    var emoji: String { Theme.current.spell(self).emoji }
+    var name: String { Theme.current.spell(self).name }
     var cost: Int { [2, 1, 1, 3, 1][rawValue] }
-    var detail: String {
-        [
-            "Lift the fog from every territory in this realm.",
-            "A golden trail leads to this realm's richest bounty.",
-            "Blink to the biggest monster in this realm.",
-            "Burn every ✅ safe bounty in this realm. They go to the Trash, so nothing is lost for good.",
-            "Return to the top of your world.",
-        ][rawValue]
-    }
+    var detail: String { Theme.current.spell(self).detail }
     var sound: Sound.Sfx { [.reveal, .sense, .teleport, .fireball, .recall][rawValue] }
 }
 
@@ -97,7 +89,8 @@ struct SpellFXLayer: View {
     }
 
     private func draw(_ fx: SpellFX, t: Double, now: Date, in ctx: GraphicsContext) {
-        let gold = Color(red: 1, green: 0.83, blue: 0.3), violet = Color(red: 0.7, green: 0.55, blue: 1)
+        let theme = Theme.current
+        let gold = theme.trail, violet = theme.accent
         switch fx.kind {
         case .ring:
             guard let c = fx.points.first else { return }
@@ -119,7 +112,7 @@ struct SpellFXLayer: View {
                     let p = CGPoint(x: c.x + cos(a) * rr, y: c.y + sin(a) * rr)
                     if k == 0 { spiral.move(to: p) } else { spiral.addLine(to: p) }
                 }
-                ctx.stroke(spiral, with: .color(Color.cyan.opacity(1 - t)), lineWidth: 3)
+                ctx.stroke(spiral, with: .color(gold.opacity(1 - t)), lineWidth: 3)
                 ctx.stroke(spiral.applying(CGAffineTransform(translationX: -c.x, y: -c.y)
                     .concatenating(CGAffineTransform(rotationAngle: .pi))
                     .concatenating(CGAffineTransform(translationX: c.x, y: c.y))),
@@ -147,13 +140,13 @@ struct SpellFXLayer: View {
                 let local = max(0, min(1, (t - Double(i % 6) * 0.04) * 1.2))
                 let glow = 60 * local
                 ctx.fill(Path(ellipseIn: CGRect(x: c.x - glow, y: c.y - glow, width: glow * 2, height: glow * 2)),
-                         with: .color(Color.orange.opacity(0.45 * (1 - local))))
+                         with: .color(theme.fireGlow.opacity(0.45 * (1 - local))))
                 for k in 0..<5 {
                     let a = Double(k) / 5 * 2 * .pi
                     let p = CGPoint(x: c.x + cos(a) * 26 * local, y: c.y + sin(a) * 14 * local - 40 * local)
                     ctx.drawLayer { l in
                         l.opacity = 1 - local
-                        l.draw(Text("🔥").font(.system(size: 18 + 18 * local)), at: p)
+                        l.draw(Text(theme.fireGlyph).font(.system(size: 18 + 18 * local)), at: p)
                     }
                 }
             }
@@ -161,12 +154,13 @@ struct SpellFXLayer: View {
     }
 }
 
-// MARK: - Ambient magic (fireflies at night, drifting pollen by day, passing cloud shadows)
+// MARK: - Ambient (per theme): fireflies or pollen, snowfall, cherry petals, rising data
 
 struct AmbientLayer: View {
+    let theme: Theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
-    private let motes: [(x: Double, y: Double, phase: Double, speed: Double)] = (0..<22).map { i in
+    private let motes: [(x: Double, y: Double, phase: Double, speed: Double)] = (0..<26).map { i in
         let h = Double((i * 7919) % 1000) / 1000
         return (Double((i * 104_729) % 1000) / 1000, h, Double(i) * 1.37, 0.5 + Double(i % 5) * 0.15)
     }
@@ -176,33 +170,83 @@ struct AmbientLayer: View {
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { tl in
                 let t = tl.date.timeIntervalSinceReferenceDate
                 Canvas { ctx, size in
-                    // cloud shadows
-                    for k in 0..<2 {
-                        let w = size.width * 0.5, h = size.height * 0.35
-                        let x = (t * (6 + Double(k) * 3) + Double(k) * 600).truncatingRemainder(dividingBy: size.width + w) - w
-                        let y = size.height * (0.2 + 0.45 * Double(k))
-                        ctx.drawLayer { l in
-                            l.addFilter(.blur(radius: 40))
-                            l.fill(Path(ellipseIn: CGRect(x: x, y: y, width: w, height: h)),
-                                   with: .color(.black.opacity(scheme == .dark ? 0.12 : 0.07)))
-                        }
-                    }
-                    // motes
-                    let color = scheme == .dark ? Color(red: 1, green: 0.9, blue: 0.45) : Color.white
-                    for m in motes {
-                        let x = m.x * size.width + sin(t * 0.3 * m.speed + m.phase) * 40
-                        let y = m.y * size.height + cos(t * 0.23 * m.speed + m.phase) * 30
-                        let glow = (sin(t * 2 * m.speed + m.phase) + 1) / 2
-                        ctx.drawLayer { l in
-                            l.addFilter(.blur(radius: 2))
-                            l.fill(Path(ellipseIn: CGRect(x: x - 2.5, y: y - 2.5, width: 5, height: 5)),
-                                   with: .color(color.opacity(0.25 + 0.6 * glow)))
-                        }
+                    if theme != .futuristic { clouds(ctx, size, t) }
+                    switch theme.ambient {
+                    case .fireflies: fireflies(ctx, size, t)
+                    case .snow: snow(ctx, size, t)
+                    case .petals: petals(ctx, size, t)
+                    case .data: data(ctx, size, t)
                     }
                 }
             }
             .allowsHitTesting(false)
         }
+    }
+
+    private func clouds(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
+        for k in 0..<2 {
+            let w = size.width * 0.5, h = size.height * 0.35
+            let x = (t * (6 + Double(k) * 3) + Double(k) * 600).truncatingRemainder(dividingBy: size.width + w) - w
+            let y = size.height * (0.2 + 0.45 * Double(k))
+            ctx.drawLayer { l in
+                l.addFilter(.blur(radius: 40))
+                l.fill(Path(ellipseIn: CGRect(x: x, y: y, width: w, height: h)),
+                       with: .color(.black.opacity(scheme == .dark ? 0.12 : 0.07)))
+            }
+        }
+    }
+
+    private func fireflies(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
+        let color = scheme == .dark ? Color(red: 1, green: 0.9, blue: 0.45) : Color.white
+        for m in motes {
+            let x = m.x * size.width + sin(t * 0.3 * m.speed + m.phase) * 40
+            let y = m.y * size.height + cos(t * 0.23 * m.speed + m.phase) * 30
+            let glow = (sin(t * 2 * m.speed + m.phase) + 1) / 2
+            ctx.drawLayer { l in
+                l.addFilter(.blur(radius: 2))
+                l.fill(Path(ellipseIn: CGRect(x: x - 2.5, y: y - 2.5, width: 5, height: 5)),
+                       with: .color(color.opacity(0.25 + 0.6 * glow)))
+            }
+        }
+    }
+
+    /// Snow drifting down and sideways.
+    private func snow(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
+        for m in motes {
+            let fall = (m.y * size.height + t * 22 * m.speed).truncatingRemainder(dividingBy: size.height + 20) - 10
+            let x = m.x * size.width + sin(t * 0.6 * m.speed + m.phase) * 18
+            let r = 1.5 + m.speed * 1.6
+            ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: fall - r, width: r * 2, height: r * 2)),
+                     with: .color(.white.opacity(0.75)))
+        }
+    }
+
+    /// Cherry petals tumbling diagonally.
+    private func petals(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
+        for m in motes {
+            let drift = t * 26 * m.speed
+            let x = (m.x * size.width + drift).truncatingRemainder(dividingBy: size.width + 30) - 15
+            let y = (m.y * size.height + drift * 0.6).truncatingRemainder(dividingBy: size.height + 30) - 15
+            var c = ctx
+            c.translateBy(x: x, y: y)
+            c.rotate(by: .radians(t * m.speed + m.phase))
+            c.fill(Path(ellipseIn: CGRect(x: -4, y: -2.2, width: 8, height: 4.4)),
+                   with: .color(Color(red: 1, green: 0.72, blue: 0.84).opacity(0.85)))
+        }
+    }
+
+    /// Data bits rising, plus a slow scan line.
+    private func data(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
+        let neon = theme.accent
+        for m in motes {
+            let rise = (m.y * size.height - t * 30 * m.speed).truncatingRemainder(dividingBy: size.height + 20)
+            let y = rise < 0 ? rise + size.height + 20 : rise
+            let x = (m.x * size.width / 16).rounded() * 16
+            let blink = (sin(t * 3 * m.speed + m.phase) + 1) / 2
+            ctx.fill(Path(CGRect(x: x, y: y, width: 3, height: 6)), with: .color(neon.opacity(0.2 + 0.5 * blink)))
+        }
+        let scan = (t * 40).truncatingRemainder(dividingBy: size.height + 60) - 30
+        ctx.fill(Path(CGRect(x: 0, y: scan, width: size.width, height: 2)), with: .color(neon.opacity(0.18)))
     }
 }
 
@@ -210,6 +254,7 @@ struct AmbientLayer: View {
 
 struct SpellBar: View {
     @EnvironmentObject var magic: Magic
+    @EnvironmentObject var game: Game          // redraws when the theme renames the spells
     let cast: (Spell) -> Void
 
     var body: some View {
