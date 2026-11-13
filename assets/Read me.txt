@@ -1,0 +1,20 @@
+STORAGE SWEEP
+=============
+
+1. Drag "Storage Sweep" into your Applications folder.
+2. Open it. macOS asks once to confirm you want to open an app downloaded
+   from the internet: click "Open".
+
+That's it. Storage Sweep is signed and notarized by Apple, and updates
+install themselves from inside the app.
+
+What it does with your files
+- It only measures folder sizes and never sends anything about your files.
+  Its only network use is asking downloads.unclejabs.com whether a newer
+  version exists (turn that off in the character sheet under Updates).
+- "Slay" moves a folder to the Trash after asking you, so you can always put it back.
+- macOS will ask before it reads Desktop, Documents or Downloads. To include
+  protected folders (Mail, Safari, other apps' data), you can optionally give it
+  Full Disk Access in System Settings > Privacy & Security.
+
+Needs macOS 14 Sonoma or later. Runs on Apple Silicon and Intel Macs.
