@@ -10,7 +10,7 @@ Open the DMG, drag **Storage Sweep** into Applications, then open it. The first 
 
 ## Build & run
 
-Needs macOS 14+ and the Xcode Command Line Tools (`xcode-select --install`). No Xcode project.
+Needs macOS 14+ and the Xcode Command Line Tools (`xcode-select --install`). No Xcode project. With the macOS 27 SDK, SwiftUI's `@State` macro needs full Xcode; on a Mac with only the Command Line Tools, `build.sh` falls back to the newest macOS 26 SDK (or pass `SDK=/path/to/MacOSX.sdk`).
 
 ```bash
 ./build.sh && open build/StorageSweep.app
@@ -25,7 +25,9 @@ VERSION=1.1 ./release.sh                                   # builds dist/Storage
 VERSION=1.1 NOTES="What's new in 1.1" ./cloudflare/publish.sh  # signs it and makes it the latest version
 ```
 
-`release.sh` makes `dist/StorageSweep.dmg` (~0.8 MB): a universal app (Apple Silicon + Intel, macOS 14+), an Applications shortcut and `How to open.txt`. `publish.sh` checks the DMG really contains that version, signs it, and uploads to R2 in a safe order: the DMG, then the signed `release.json` update manifest, then the `latest` pointer. The download link and the in-app updater both serve the new version immediately.
+`release.sh` makes `dist/StorageSweep.dmg` (~0.8 MB): a universal app (Apple Silicon + Intel, macOS 14+), an Applications shortcut and `Read me.txt`.
+
+**Signing and notarization:** with a Developer ID Application certificate in the keychain (`SIGN_ID`, a SHA-1 or name; defaults to the team 2FHVFN9BUP certificate) and a notary profile saved with `xcrun notarytool store-credentials storage-sweep …` (`NOTARY_PROFILE`), `release.sh` signs the app with the hardened runtime, notarizes and staples it, then does the same for the DMG, and checks that Gatekeeper accepts both. Notarization can take hours for a new team; if the wait times out, rerun with the printed id to pick up where it stopped without rebuilding: `VERSION=1.1 APP_NOTARY_ID=<id> ./release.sh`. `SIGN_ID=- ./release.sh` builds an unsigned DMG with `How to open.txt` (the "Open Anyway" steps) instead. Signed builds are identified by the team, not a hash of the file, so macOS keeps folder permissions across updates. `publish.sh` checks the DMG really contains that version, signs it, and uploads to R2 in a safe order: the DMG, then the signed `release.json` update manifest, then the `latest` pointer. The download link and the in-app updater both serve the new version immediately.
 
 **Signing key:** updates are signed with an Ed25519 key at `~/.config/storage-sweep/update-signing.key` (never in the repo; back it up somewhere safe). Its public half is built into the app (`Updater.publicKey`), and the app refuses any update not signed by it. Without the key you can't ship updates to existing installs. `swift tools/update-key.swift public <keyfile>` prints the public key.
 

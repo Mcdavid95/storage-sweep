@@ -8,6 +8,28 @@ cd "$(dirname "$0")"
 ARCHS=${ARCHS:-$(uname -m)}
 VERSION=${VERSION:-1.0}
 
+# Which macOS SDK to compile against. From the macOS 27 SDK on, SwiftUI's @State is a macro whose
+# compiler plugin (SwiftUIMacros) ships with Xcode but not with the Command Line Tools, so a
+# CLT-only Mac falls back to the newest macOS 26 SDK. Override with SDK=/path/to/MacOSX.sdk.
+# `--sdk macosx` matters: plain `xcrun --show-sdk-path` can keep returning the Command Line Tools
+# SDK even after `xcode-select` points at Xcode.
+if [ -z "$SDK" ]; then
+  SDK=$(xcrun --sdk macosx --show-sdk-path)
+  SDKVER=$(xcrun --sdk macosx --show-sdk-version)
+  TOOLCHAIN=$(dirname "$(dirname "$(xcrun --sdk macosx --find swiftc)")")
+  PLATFORM=$(xcrun --sdk macosx --show-sdk-platform-path 2>/dev/null)
+  HAS_MACROS=0   # Xcode keeps the plugin in the platform folder; check the toolchain too
+  for d in "$TOOLCHAIN/lib/swift/host/plugins" "$PLATFORM/Developer/usr/lib/swift/host/plugins"; do
+    ls "$d"/*SwiftUIMacros* >/dev/null 2>&1 && HAS_MACROS=1
+  done
+  if [ "$(echo "$SDKVER" | cut -d. -f1)" -ge 27 ] && [ "$HAS_MACROS" = 0 ]; then
+    OLDER=$(ls -d "$(dirname "$SDK")"/MacOSX26.*.sdk 2>/dev/null | sort -V | tail -1)
+    [ -n "$OLDER" ] || { echo "The macOS $SDKVER SDK needs Xcode's SwiftUI macro plugin. Install Xcode, or a macOS 26 SDK, or pass SDK=…"; exit 1; }
+    echo "Using $(basename "$OLDER") (the macOS $SDKVER SDK needs Xcode for SwiftUI's @State macro)"
+    SDK=$OLDER
+  fi
+fi
+
 APP=build/StorageSweep.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -15,7 +37,7 @@ cp assets/AppIcon.icns "$APP/Contents/Resources/"   # regenerate with tools/make
 
 SLICES=""
 for arch in $ARCHS; do
-  swiftc -Osize -swift-version 5 -parse-as-library \
+  swiftc -Osize -swift-version 5 -parse-as-library -sdk "$SDK" \
     -target "$arch-apple-macos14.0" \
     Sources/*.swift -o "build/StorageSweep-$arch"
   SLICES="$SLICES build/StorageSweep-$arch"
