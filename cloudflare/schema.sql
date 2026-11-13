@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS downloads (
   version  TEXT,
   country  TEXT,                      -- two-letter code from Cloudflare
   referrer TEXT,                      -- host only, e.g. unclejabs.com
-  platform TEXT                       -- macOS / Windows / other (from the browser)
+  platform TEXT,                      -- macOS / Windows / other (from the browser)
+  kind     TEXT NOT NULL DEFAULT 'download'   -- 'download' or 'update' (in-app updater)
 );
 CREATE INDEX IF NOT EXISTS downloads_app_ts ON downloads (app, ts);

@@ -4,6 +4,7 @@ struct ContentView: View {
     @EnvironmentObject var model: Model
     @EnvironmentObject var game: Game
     @EnvironmentObject var magic: Magic
+    @EnvironmentObject var updater: Updater
 
     var body: some View {
         VStack(spacing: 0) {
@@ -58,6 +59,7 @@ struct ContentView: View {
                 Text("It goes to the Trash, so you can still put it back.")
             }
         }
+        .sheet(isPresented: $updater.showSheet) { UpdateSheet() }
         .alert("Couldn't slay that one", isPresented: Binding(
             get: { model.error != nil }, set: { if !$0 { model.error = nil } }
         )) {} message: { Text(model.error ?? "") }
@@ -109,6 +111,7 @@ struct TopBar: View {
                 Spacer()
             }
 
+            UpdateBadge()
             QuestRing()
             LootChips()
 
@@ -320,6 +323,8 @@ struct CharacterSheet: View {
                     GridRow { stat("Territories found", Fmt.count(game.seen.count)); stat("Spells cast", Fmt.count(magic.casts)) }
                 }
                 HStack { Text("Mana").font(.caption).foregroundStyle(Color.inkSecondary); ManaOrbs() }
+
+                UpdateSettings()
 
                 Toggle("Themed place names on the map", isOn: $game.fantasyNames)
                 Text("Real folder names always show under each place name. Press N on the map to name a territory yourself.")
@@ -846,6 +851,151 @@ struct ThemePicker: View {
                 .help(t.tagline)
                 .accessibilityLabel("\(t.name) theme\(selected ? ", selected" : "")")
             }
+        }
+    }
+}
+
+// MARK: - Updates
+
+/// Appears in the top bar only when there's something to do.
+struct UpdateBadge: View {
+    @EnvironmentObject var updater: Updater
+
+    var body: some View {
+        switch updater.state {
+        case .available(let r), .manual(let r, _):
+            badge("⬆️ \(r.version)", help: "Storage Sweep \(r.version) is available")
+        case .downloading(let p):
+            ProgressView(value: p).frame(width: 40).help("Downloading the update…")
+        case .ready(let r):
+            badge("⬆️ Restart", help: "Storage Sweep \(r.version) is ready: restart to update (or it installs when you quit)")
+        default:
+            EmptyView()
+        }
+    }
+
+    private func badge(_ title: String, help: String) -> some View {
+        Button(title) { updater.showSheet = true }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .help(help)
+    }
+}
+
+struct UpdateSheet: View {
+    @EnvironmentObject var updater: Updater
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 48, height: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline)
+                    Text("You have version \(Updater.current).").font(.callout).foregroundStyle(Color.inkSecondary)
+                }
+            }
+            content
+        }
+        .padding(20)
+        .frame(width: 420)
+    }
+
+    private var title: String {
+        switch updater.state {
+        case .checking: "Checking for updates…"
+        case .upToDate, .idle: "You're up to date"
+        case .available(let r): "Storage Sweep \(r.version) is available"
+        case .downloading: "Downloading the update…"
+        case .ready(let r): "Storage Sweep \(r.version) is ready to install"
+        case .manual(let r, _): "Storage Sweep \(r.version) is downloaded"
+        case .failed: "Couldn't update"
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch updater.state {
+        case .checking:
+            ProgressView().controlSize(.small)
+        case .upToDate, .idle:
+            buttons { Button("OK") { dismiss() }.keyboardShortcut(.defaultAction) }
+        case .available(let r):
+            notes(r)
+            Text("\(Fmt.bytes(UInt64(r.size))) · signed by the publisher and checked before installing")
+                .font(.caption).foregroundStyle(Color.inkSecondary)
+            buttons {
+                Button("Skip This Version") { updater.skip(r) }
+                Spacer()
+                Button("Later") { dismiss() }
+                Button("Download & Install") { Task { await updater.download(r) } }.keyboardShortcut(.defaultAction)
+            }
+        case .downloading(let p):
+            ProgressView(value: p)
+            Text("\(Int(p * 100))%").font(.caption.monospacedDigit()).foregroundStyle(Color.inkSecondary)
+        case .ready(let r):
+            notes(r)
+            Text("Your progress, heroes and settings stay as they are.").font(.caption).foregroundStyle(Color.inkSecondary)
+            buttons {
+                Button("Install When I Quit") { dismiss() }
+                Spacer()
+                Button("Restart Now") { updater.install(relaunch: true) }.keyboardShortcut(.defaultAction)
+            }
+        case .manual(_, let dmg):
+            Text("Storage Sweep is running from a place it can't update itself (the disk image, or Downloads before it was moved). Drag the new version into Applications, replacing the old one.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            buttons {
+                Button("Close") { dismiss() }
+                Spacer()
+                Button("Open the New Version") { updater.openDownloadedDisk(dmg) }.keyboardShortcut(.defaultAction)
+            }
+        case .failed(let message):
+            Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
+            buttons {
+                Button("Close") { dismiss() }
+                Spacer()
+                Button("Try Again") { Task { await updater.check(userInitiated: true) } }.keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+
+    @ViewBuilder private func notes(_ r: Release) -> some View {
+        if !r.notes.isEmpty {
+            ScrollView {
+                Text(r.notes).font(.callout).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+            }
+            .frame(maxHeight: 160)
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.track.opacity(0.5)))
+        }
+    }
+
+    private func buttons<V: View>(@ViewBuilder _ v: () -> V) -> some View {
+        HStack { v() }.padding(.top, 4)
+    }
+}
+
+struct UpdateSettings: View {
+    @EnvironmentObject var updater: Updater
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Updates").font(.headline)
+                Spacer()
+                Text("Version \(Updater.current)").font(.caption).foregroundStyle(Color.inkSecondary)
+            }
+            Toggle("Check for updates automatically", isOn: $updater.autoCheck)
+            Toggle("Download and install updates automatically", isOn: $updater.autoInstall)
+                .disabled(!updater.autoCheck)
+            HStack {
+                Button("Check Now") { Task { await updater.check(userInitiated: true) } }
+                if let last = updater.lastCheck {
+                    Text("Last checked \(last.formatted(.relative(presentation: .named)))")
+                        .font(.caption).foregroundStyle(Color.inkSecondary)
+                }
+            }
+            Text("Checking only asks downloads.unclejabs.com for the latest version number. Nothing about your files is sent.")
+                .font(.caption).foregroundStyle(Color.inkSecondary)
         }
     }
 }
